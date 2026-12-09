@@ -12,7 +12,7 @@ def main():
     signal_dir = Path(__file__).resolve().parent
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('input_dir', nargs='?', type=Path,
-                        default=signal_dir / 'outdir_tutorial_combined/signalFit/shapeSystematics')
+                        default=signal_dir / 'v3p0p0_sys_miss_cat/outdir_tutorial_combined/signalFit/shapeSystematics')
     parser.add_argument('output_csv', nargs='?', type=Path,
                         default=signal_dir / 'shape_parameter_comparison.csv')
     args = parser.parse_args()
