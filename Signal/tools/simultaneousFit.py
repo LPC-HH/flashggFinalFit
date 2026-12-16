@@ -141,7 +141,7 @@ def nChi2Addition(X,ssf,verbose=False):
   C = len(X)-1 # number of fit params (-1 for MH)
   for mp,d in ssf.DataHists.items():
     ssf.MH.setVal(int(mp))
-    chi2, k  = calcChi2(ssf.xvar,ssf.Pdfs['final'],d,_verbose=verbose)
+    chi2, k  = calcChi2(ssf.xvar,ssf.Pdfs['final'],d,errorType=getattr(ssf,'fitErrorType','Poisson'),_verbose=verbose)
     chi2sum += chi2
     K += k
   # N degrees of freedom
@@ -215,6 +215,17 @@ class SimultaneousFit:
     # Loop over datasets and normalise to 1
     for k,d in self.datasetForFit.items():
       sumw = d.sumEntries()
+      # Envelope/quadrature inputs are already binned. Preserve their SumW2
+      # errors when normalising rather than treating each bin as one event.
+      if d.InheritsFrom('RooDataHist'):
+        drw = ROOT.RooDataHist('%s_hist'%d.GetName(),'%s_hist'%d.GetName(),ROOT.RooArgSet(self.xvar))
+        for i in range(d.numEntries()):
+          self.xvar.setVal(d.get(i).getRealValue(self.xvar.GetName()))
+          eLo, eHi = ctypes.c_double(), ctypes.c_double()
+          d.weightError(eLo,eHi,ROOT.RooAbsData.SumW2)
+          drw.add(ROOT.RooArgSet(self.xvar),d.weight()/sumw,(eHi.value/sumw)**2)
+        self.DataHists[k] = drw
+        continue
       drw = d.emptyClone()
       self.Vars['weight'] = ROOT.RooRealVar("weight","weight",-10000,10000)
       for i in range(0,d.numEntries()):
@@ -326,7 +337,10 @@ class SimultaneousFit:
     self.Pdfs['final'] = ROOT.RooAddPdf("%s_%s"%(self.proc,self.cat),"%s_%s"%(self.proc,self.cat),_pdfs,_coeffs,_recursive)
     
   # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~   
-  def runFit(self):
+  def runFit(self,isSystematic=False):
+    # LHE combinations can have signed bin contents. Use their stored SumW2
+    # errors for all four systematic fits; preserve the nominal Poisson choice.
+    self.fitErrorType = 'SumW2' if isSystematic else 'Poisson'
     # Extract fit variables: remove xvar from fit parameters
     fv = self.Pdfs['final'].getVariables().Clone()
     fv.remove(self.xvar)
@@ -342,11 +356,23 @@ class SimultaneousFit:
 
     # Run fit
     if self.verbose: print(" --> (%s) Running fit"%self.name)
-    self.FitResult = minimize(nChi2Addition,x0,args=self,bounds=xbounds,method=self.minimizerMethod)
+    if isSystematic:
+      fitOptions = {'maxfun':10000} if self.minimizerMethod.upper() == 'TNC' else {}
+      self.FitResult = minimize(nChi2Addition,x0,args=self,bounds=xbounds,method=self.minimizerMethod,options=fitOptions)
+      if not self.FitResult.success or not np.isfinite(self.FitResult.fun):
+        print(' --> (%s) %s did not converge (%s). Retrying with bounded Powell.'%(self.name,self.minimizerMethod,self.FitResult.message))
+        retryX = self.FitResult.x if np.all(np.isfinite(self.FitResult.x)) and np.isfinite(self.FitResult.fun) else x0
+        self.FitResult = minimize(nChi2Addition,retryX,args=self,bounds=xbounds,method='Powell',
+                                  options={'maxfev':30000,'maxiter':1000,'xtol':1.e-6,'ftol':1.e-8})
+      for i,value in enumerate(self.FitResult.x): self.FitParameters[i].setVal(float(value))
+    else:
+      self.FitResult = minimize(nChi2Addition,x0,args=self,bounds=xbounds,method=self.minimizerMethod)
     self.Chi2 = self.getChi2()
     #self.Chi2 = nChi2Addition(self.FitResult['x'],self)
     # Print parameter post-fit values
     if self.verbose: self.printFitParameters(title="Post-fit")
+    if isSystematic and (not self.FitResult.success or not np.isfinite(self.FitResult.fun)):
+      raise RuntimeError('Failed %s fit for (%s,%s) after %g evaluations: %s'%(self.name,self.proc,self.cat,self.FitResult.nfev,self.FitResult.message))
 
   # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~   
   # Function build RooSpline1D from Polynomials to model MH dependence on fit params
