@@ -110,13 +110,10 @@ if ! $SKIP_BLOCK; then
   #echo "[INFO] Running fTest for signal"
   #python3 RunSignalScripts.py --inputConfig config_tutorial_combined.py --mode fTest --modeOpts "--doPlots"
 
-  echo "[INFO] Running signalFit for ggH"
+  # The combined config discovers both processes in ../inputs/ws_signal.
+  echo "[INFO] Running signalFit for ggH and VBF"
   python3 RunSignalScripts.py --inputConfig config_tutorial_combined.py --mode signalFit --modeOpts "--doPlots --useDCB --skipVertexScenarioSplit --skipSystematics --massPoints 125 --skipBeamspotReweigh ${SIGNAL_SHAPE_OPTS}" --groupSignalFitJobsByCat
 
-  echo "[INFO] Running signalFit for VBF"
-  python3 RunSignalScripts.py --inputConfig config_tutorial_combined_VBF.py --mode signalFit --modeOpts "--doPlots --useDCB --skipVertexScenarioSplit --skipSystematics --massPoints 125 --skipBeamspotReweigh ${SIGNAL_SHAPE_OPTS}" --groupSignalFitJobsByCat
-
-  echo "[INFO] Packaging signal fits"
   #python3 RunPackager.py \
     #--cats VBFcat1,VBFcat2,VBFcat3,VBFcat4,VBFcat5,VBFcat6,ggHcat1,ggHcat2,ggHcat3,ggHcat4,ggHcat5,ggHcat6 \
     #--exts tutorial_combined --batch local --massPoints 125 --year combined --mergeYears
